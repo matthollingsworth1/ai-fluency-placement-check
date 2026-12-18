@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI fluency placement check</title>
+<meta name="claude:search" content="An adaptive placement check for an AI fluency course aimed at non-CS majors. A learner answers a short, changing sequence of multiple-choice questions; the page estimates mastery of eight skills, infers prerequisites, and builds a personalized learning path that skips known material and prioritizes gaps. A design-spec tab shows the learner skill record and personalization rules. Also called an adaptive diagnostic or skills placement test.">
+<style>
+/* Plan: clean tool UI. Sidebar-less single column, skill map as status strip. Accent = steel blue; semantic colors separate. */
+:root{
+  --bg:#f6f7f9; --card:#ffffff; --ink:#14202b; --muted:#5a6b7a; --line:#dde3e9;
+  --accent:#0f5f8a; --accent-ink:#ffffff; --accent-soft:#e3f0f7;
+  --good:#1b7a4b; --good-soft:#e1f3ea; --gap:#b3441c; --gap-soft:#fbe9e1; --maybe:#7a6a1b; --maybe-soft:#f5f0d6;
+  --font-body:"Public Sans",system-ui,-apple-system,"Segoe UI",sans-serif; --font-mono:"IBM Plex Mono",ui-monospace,Menlo,monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#0f161d; --card:#17212b; --ink:#e8eef3; --muted:#9aaab8; --line:#2a3743;
+  --accent:#5db4e0; --accent-ink:#06202e; --accent-soft:#17303f;
+  --good:#58c78d; --good-soft:#143427; --gap:#f09a76; --gap-soft:#3a2118; --maybe:#e0cd6a; --maybe-soft:#352f14; color-scheme:dark;}}
+:root[data-theme="dark"]{
+  --bg:#0f161d; --card:#17212b; --ink:#e8eef3; --muted:#9aaab8; --line:#2a3743;
+  --accent:#5db4e0; --accent-ink:#06202e; --accent-soft:#17303f;
+  --good:#58c78d; --good-soft:#143427; --gap:#f09a76; --gap-soft:#3a2118; --maybe:#e0cd6a; --maybe-soft:#352f14; color-scheme:dark;}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font-body);line-height:1.5;font-size:16px}
+</style>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Public+Sans:wght@400;500;600;700&display=swap">
+</head>
+<body>
+<style>
+.wrap{max-width:920px;margin:0 auto;padding:24px 16px 56px}
+header.top{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:baseline;justify-content:space-between;margin-bottom:16px}
+h1{font-size:1.5rem;line-height:1.2;margin:0;text-wrap:balance}
+.sub{color:var(--muted);font-size:.9rem;margin:2px 0 0}
+.proto{font-size:.78rem;border:1px solid var(--line);border-radius:999px;padding:3px 10px;color:var(--muted);background:var(--card)}
+nav.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:20px;overflow-x:auto}
+nav.tabs button{font:inherit;font-weight:600;font-size:.92rem;background:none;border:0;border-bottom:3px solid transparent;padding:10px 14px;color:var(--muted);cursor:pointer;white-space:nowrap}
+nav.tabs button[aria-selected="true"]{color:var(--accent);border-bottom-color:var(--accent)}
+nav.tabs button:disabled{opacity:.45;cursor:not-allowed}
+button:focus-visible,input:focus-visible+label,a:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:20px}
+.grid2{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:16px}
+@media(max-width:720px){.grid2{grid-template-columns:minmax(0,1fr)}}
+.btn{font:inherit;font-weight:600;background:var(--accent);color:var(--accent-ink);border:0;border-radius:8px;padding:10px 18px;cursor:pointer}
+.btn.alt{background:transparent;color:var(--accent);border:1px solid var(--accent)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.muted{color:var(--muted)}
+.small{font-size:.85rem}
+h2{font-size:1.1rem;margin:0 0 8px}
+h3{font-size:.95rem;margin:16px 0 6px}
+.meta{font-size:.78rem;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);margin-bottom:6px}
+.q{font-size:1.1rem;font-weight:600;margin:4px 0 14px;text-wrap:balance}
+.opts{display:grid;gap:8px;margin:0 0 14px;padding:0;border:0}
+.opt input{position:absolute;opacity:0}
+.opt label{display:block;border:1px solid var(--line);border-radius:8px;padding:11px 14px;cursor:pointer;background:var(--card)}
+.opt input:checked+label{border-color:var(--accent);background:var(--accent-soft)}
+.opt.right label{border-color:var(--good);background:var(--good-soft)}
+.opt.wrong label{border-color:var(--gap);background:var(--gap-soft)}
+.fb{border-left:4px solid var(--line);padding:8px 12px;margin:0 0 14px;background:var(--bg);border-radius:0 8px 8px 0}
+.fb.ok{border-color:var(--good)}.fb.no{border-color:var(--gap)}
+.pill{display:inline-block;font-size:.74rem;font-weight:700;border-radius:999px;padding:2px 9px;white-space:nowrap}
+.p-known{background:var(--good-soft);color:var(--good)}
+.p-gap{background:var(--gap-soft);color:var(--gap)}
+.p-maybe{background:var(--maybe-soft);color:var(--maybe)}
+.p-new{background:var(--bg);color:var(--muted);border:1px solid var(--line)}
+.p-cap{background:var(--accent-soft);color:var(--accent)}
+.skills{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.skills li{display:grid;grid-template-columns:1fr auto;gap:2px 8px;align-items:center;font-size:.88rem}
+.bar{grid-column:1/-1;height:5px;background:var(--line);border-radius:3px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--accent);transition:width .3s}
+.tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:16px}
+@media(max-width:560px){.tiles{grid-template-columns:minmax(0,1fr)}}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.tile b{display:block;font-size:1.7rem;line-height:1.1;font-variant-numeric:tabular-nums}
+.cmp{display:grid;gap:6px;margin:6px 0 4px}
+.cmp div{display:grid;grid-template-columns:90px 1fr 70px;gap:8px;align-items:center;font-size:.85rem;font-variant-numeric:tabular-nums}
+.cmp span.t{height:14px;background:var(--line);border-radius:3px;overflow:hidden}
+.cmp span.t i{display:block;height:100%}
+.path{list-style:none;padding:0;margin:0;display:grid;gap:8px}
+.path li{display:grid;grid-template-columns:auto 1fr auto;gap:4px 12px;align-items:center;border:1px solid var(--line);border-radius:8px;padding:10px 12px;background:var(--card)}
+.path li.skip{opacity:.78}
+.path .n{font-weight:700;color:var(--muted);font-variant-numeric:tabular-nums;width:1.6rem}
+.path .why{grid-column:2/-1;font-size:.82rem;color:var(--muted)}
+table{border-collapse:collapse;width:100%;font-size:.86rem}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--muted);font-weight:600}
+.scroll{overflow-x:auto}
+pre{font-family:var(--font-mono);font-size:.78rem;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:12px;overflow:auto;max-height:340px;margin:8px 0 0}
+ol.rules{padding-left:20px;margin:6px 0}ol.rules li{margin-bottom:6px}
+.hide{display:none}
+</style>
+<div class="wrap">
+  <header class="top">
+    <div>
+      <h1>AI fluency placement check</h1>
+      <p class="sub">Answer a short, adaptive set of questions. Skip what you know, spend time on what you don't.</p>
+    </div>
+    <span class="proto">Prototype · sample items · not psychometrically validated</span>
+  </header>
+  <nav class="tabs" role="tablist" aria-label="Sections">
+    <button role="tab" id="tab-check" aria-selected="true" aria-controls="v-check">1. Placement check</button>
+    <button role="tab" id="tab-path" aria-selected="false" aria-controls="v-path" disabled>2. My learning path</button>
+    <button role="tab" id="tab-spec" aria-selected="false" aria-controls="v-spec">3. Design spec</button>
+  </nav>
+  <main>
+    <section id="v-check" role="tabpanel" aria-labelledby="tab-check"></section>
+    <section id="v-path" role="tabpanel" aria-labelledby="tab-path" class="hide"></section>
+    <section id="v-spec" role="tabpanel" aria-labelledby="tab-spec" class="hide"></section>
+  </main>
+</div>
+
+<script>
+/* ---------- Content model ---------- */
+const SKILLS=[
+ {id:'S1',name:'How language models work',min:25,pre:[]},
+ {id:'S2',name:'Prompting basics',min:30,pre:['S1']},
+ {id:'S3',name:'Checking AI output',min:35,pre:['S1']},
+ {id:'S4',name:'Iterating and giving context',min:30,pre:['S2']},
+ {id:'S5',name:'Privacy and safe use',min:30,pre:['S1']},
+ {id:'S6',name:'Matching AI to the task',min:35,pre:['S2','S3']},
+ {id:'S7',name:'AI-assisted research',min:40,pre:['S3','S4']},
+ {id:'S8',name:'Responsible use and disclosure',min:30,pre:['S5']}
+];
+const CAPSTONE={name:'Capstone: apply AI fluency to your major',min:45};
+const ITEMS=[
+ {s:'S1',d:1,q:'An AI chatbot such as Claude produces its replies mainly by:',o:['Looking up a stored answer and copying the closest match','Predicting likely next words (tokens) from patterns learned in training','Following a fixed script written for each topic','Sending your message to a human reviewer first'],a:1,e:'Language models generate text one token at a time, based on patterns learned from training data.'},
+ {s:'S1',d:2,q:'Why can the same prompt give different answers on different tries?',o:['The model remembers earlier chats and changes its mind','Generation involves sampling among likely next tokens, so output varies','Your internet connection alters the model','Different answers mean the tool is broken'],a:1,e:'Sampling introduces variation. Many tools let you reduce it, but some variation is normal.'},
+ {s:'S1',d:3,q:'A model was trained on data up to a fixed date and has no search tool. You ask about an event after that date. The most likely result is:',o:['It reports the event correctly','It says it does not know, or gives a plausible answer with no basis','It refuses every question','It updates its training immediately'],a:1,e:'Without current information, a model can either decline or produce fluent text that is not grounded in fact.'},
+ {s:'S2',d:1,q:'Which prompt is most likely to produce a useful summary?',o:['Summarize.','Summarize the article below in 5 bullets for a first-year biology student, in plain language.','Make it short.','Tell me everything about the article.'],a:1,e:'Specific audience, length and format give the model something to aim at.'},
+ {s:'S2',d:2,q:'You want an email draft in a particular tone. What works best?',o:['Hope the model guesses your tone','State the audience, purpose and tone, and add the key points or a short example','Write the request in capital letters','Repeat the request five times'],a:1,e:'Models respond to explicit context. Emphasis tricks and repetition rarely help.'},
+ {s:'S2',d:3,q:'You need the same output structure for 50 similar documents. Which approach is best?',o:['Ask casually each time and fix the format by hand','Give a clear template or worked example and reuse the same instructions for every document','Ask for "a good format"','Use shorter documents'],a:1,e:'A reusable template or example makes the structure explicit and consistent.'},
+ {s:'S3',d:1,q:'An AI tool gives you a citation. What should you do before relying on it?',o:['Trust it because it looks formal','Confirm the source exists and says what the AI claims','Ask the AI if it is sure and accept a "yes"','Never use any AI-provided citation'],a:1,e:'Models can produce citations that look right but do not exist or do not support the claim.'},
+ {s:'S3',d:2,q:'Which is the strongest sign an AI answer needs checking?',o:['It is long','It states precise statistics or quotes with no source','It uses formal language','It arrived quickly'],a:1,e:'Specific figures and quotes are where invented details are most likely and most costly.'},
+ {s:'S3',d:3,q:'A model summarizes a study and includes a precise p-value. What is the best check?',o:['Ask the model whether the number is correct','Open the original paper and compare the number','Ask again and see whether the number repeats','Check that the sentence sounds plausible'],a:1,e:'Only the source can confirm it. Repeated or confident answers are not verification.'},
+ {s:'S4',d:1,q:'The first AI response is close but too formal. What is the best next step?',o:['Start a new chat and retype everything','Reply with specific feedback, such as "more casual, cut to 3 sentences"','Give up on the tool','Send the same request again unchanged'],a:1,e:'Iterating with specific feedback is usually faster than starting over.'},
+ {s:'S4',d:2,q:'Adding background (course, audience, constraints) to a prompt mainly helps because:',o:['It makes the response slower','The model has no knowledge of your situation beyond what the conversation contains','It permanently trains the model on your data','It unlocks hidden features'],a:1,e:'The model can only work from what is in the conversation plus its general training.'},
+ {s:'S4',d:3,q:'During a long task, the model keeps drifting from your requirements. Which fix is best?',o:['Break the work into smaller steps and restate the key requirements at each step','Add a longer polite introduction','Switch to a different topic','Remove all constraints'],a:0,e:'Shorter steps with restated constraints keep important requirements in focus.'},
+ {s:'S5',d:1,q:'Which is safest to paste into a public AI chat tool?',o:['Your student ID and grades','A general question about how photosynthesis works','A classmate\u2019s personal email','Your account password'],a:1,e:'Never share credentials or personal data. General knowledge questions carry little risk.'},
+ {s:'S5',d:2,q:'Your organization requires its approved AI tool for internal documents. A free tool is faster. What should you do?',o:['Use the free tool anyway','Use the approved tool, or ask for an exception','Use the free tool after removing names','Ignore the policy if the document is short'],a:1,e:'Approved tools exist because of security and contract terms. Request an exception instead of working around the rule.'},
+ {s:'S5',d:3,q:'Which statement about consumer AI tools and your data is most accurate?',o:['Terms differ by product and plan, so check the privacy settings and policy before sharing sensitive content','All AI tools delete your data immediately','All AI tools publish your chats','Privacy only matters if you are logged out'],a:0,e:'Data handling varies widely, so read the policy for the specific tool and plan.'},
+ {s:'S6',d:1,q:'Which task is a good fit for AI help, with human review?',o:['Brainstorming topics for a study group','Making a final medical diagnosis alone','Signing a legal contract on your behalf','Making a final hiring decision alone'],a:0,e:'Brainstorming is low-stakes and easy to review. High-stakes decisions need accountable humans.'},
+ {s:'S6',d:2,q:'Which task is most error-prone for a language model working alone?',o:['Rewording a paragraph','Multi-step arithmetic or exact counting with no calculator tool','Suggesting titles','Summarizing a short pasted passage'],a:1,e:'Models predict text, so precise calculation without a tool is unreliable.'},
+ {s:'S6',d:3,q:'You must write a weekly report from a spreadsheet of 2,000 rows. Which workflow is most reliable?',o:['Paste the data and ask the model to estimate totals','Compute totals with formulas or code, then ask the AI to draft the narrative from the verified results','Ask the AI to guess the trends','Skip the totals'],a:1,e:'Use deterministic tools for the numbers and AI for the language.'},
+ {s:'S7',d:1,q:'A good use of AI at the start of a research project is to:',o:['Generate keywords and questions to explore, then verify in real sources','Write the whole paper and submit it','Serve as your primary source','Invent data to fill gaps'],a:0,e:'AI can help you get started, but evidence has to come from real sources.'},
+ {s:'S7',d:2,q:'How should you check a model\u2019s summary of the literature?',o:['Ask it to list its sources, then find and read those sources yourself','Ask it to rate its own accuracy','Accept it if it sounds confident','Rerun the same prompt once'],a:0,e:'Reading the sources yourself is the only dependable check.'},
+ {s:'S7',d:3,q:'An AI synthesis of five papers contradicts one paper\u2019s conclusion. What should you do?',o:['Trust the synthesis','Return to that paper, find the relevant passage, and correct the synthesis','Delete the paper from your list','Average the two conclusions'],a:1,e:'The paper is the evidence. The synthesis is a draft that needs correcting.'},
+ {s:'S8',d:1,q:'Your instructor allows AI for brainstorming but not drafting. You should:',o:['Use AI only for brainstorming','Draft with AI and say nothing','Assume the policy does not apply to you','Have AI rewrite the draft so it cannot be detected'],a:0,e:'Follow the stated policy. If it is unclear, ask.'},
+ {s:'S8',d:2,q:'AI contributed substantially to work you are submitting. Best practice is to:',o:['Disclose it according to your course or organization\u2019s rules','Hide it','Disclose it only if someone asks','Never use AI at all'],a:0,e:'Transparent use, within the rules, is the standard.'},
+ {s:'S8',d:3,q:'An AI tool produces a score used to screen job applicants. Which concern matters most?',o:['How fast it runs','Whether it may encode bias, and whether a human can review and contest results','How polished the interface looks','Whether it uses the newest model'],a:1,e:'Decisions that affect people need fairness checks and meaningful human oversight.'}
+];
+const P={known:0.80,gap:0.20,prior:0.5,slip:[0.05,0.10,0.15],guess:[0.25,0.20,0.15],boost:0.6,drop:0.7,maxItems:14};
+const SK=Object.fromEntries(SKILLS.map(s=>[s.id,s]));
+const deps=id=>SKILLS.filter(s=>s.pre.includes(id)).map(s=>s.id);
+
+/* ---------- Engine (pure functions over the answer log) ---------- */
+function estimate(answers){
+  const p=Object.fromEntries(SKILLS.map(s=>[s.id,P.prior]));
+  const tested=Object.fromEntries(SKILLS.map(s=>[s.id,0]));
+  for(const a of answers){
+    const it=ITEMS[a.item],d=it.d-1,s=it.s,ok=a.choice===it.a;
+    const cur=p[s],sl=P.slip[d],gu=P.guess[d];
+    p[s]=ok?cur*(1-sl)/(cur*(1-sl)+(1-cur)*gu):cur*sl/(cur*sl+(1-cur)*(1-gu));
+    tested[s]++;
+    if(ok&&it.d>=2) SK[s].pre.forEach(r=>{p[r]=p[r]+(1-p[r])*P.boost});
+    if(!ok) deps(s).forEach(x=>{p[x]=p[x]*P.drop});
+  }
+  return {p,tested};
+}
+const status=(pv)=>pv>=P.known?'known':pv<=P.gap?'gap':'open';
+function nextItem(answers){
+  if(answers.length>=P.maxItems) return null;
+  const {p}=estimate(answers),asked=new Set(answers.map(a=>a.item));
+  let best=null,bs=-1;
+  for(const s of SKILLS){
+    if(status(p[s.id])!=='open') continue;
+    if(!ITEMS.some((it,i)=>it.s===s.id&&!asked.has(i))) continue;
+    const sc=p[s.id]*(1-p[s.id])*(1+0.25*(s.pre.length+deps(s.id).length));
+    if(sc>bs+1e-9){bs=sc;best=s.id}
+  }
+  if(!best) return null;
+  const want=p[best]<0.35?1:p[best]<0.65?2:3;
+  const pool=ITEMS.map((it,i)=>({it,i})).filter(x=>x.it.s===best&&!asked.has(x.i));
+  pool.sort((a,b)=>Math.abs(a.it.d-want)-Math.abs(b.it.d-want)||a.it.d-b.it.d);
+  return pool[0].i;
+}
+function buildPath(answers){
+  const {p,tested}=estimate(answers);
+  const topo=[];const seen=new Set();
+  const visit=id=>{if(seen.has(id))return;seen.add(id);SK[id].pre.forEach(visit);topo.push(id)};
+  SKILLS.forEach(s=>visit(s.id));
+  const rows=topo.map(id=>{
+    const st=status(p[id]),s=SK[id];
+    let kind,min,why;
+    if(st==='known'){kind='skip';min=0;why=tested[id]?'Shown by your answers.':'Inferred from your answers on skills that build on it.'}
+    else if(st==='gap'){kind='learn';min=s.min;why=(tested[id]?'Missed on check.':'Inferred from a gap in a prerequisite.')+(deps(id).length?' Unlocks '+deps(id).map(d=>SK[d].name.toLowerCase()).join(', ')+'.':'')}
+    else{kind='review';min=Math.round(s.min/2);why='Not enough evidence either way, so a short review.'}
+    return {id,name:s.name,kind,min,why,p:p[id],tested:tested[id],full:s.min};
+  });
+  // within the learn/review set, keep prerequisite order (topo already guarantees it)
+  const base=SKILLS.reduce((t,s)=>t+s.min,0)+CAPSTONE.min;
+  const mine=rows.reduce((t,r)=>t+r.min,0)+CAPSTONE.min;
+  return {rows,base,mine,p,tested};
+}
+
+/* ---------- State ---------- */
+let answers=[]; let pending=null; let revealed=false; let tab='check'; let started=false;
+const $=id=>document.getElementById(id);
+const order=i=>{const k=(i*5+1)%4;return [0,1,2,3].map(x=>(x+k)%4)}; // deterministic option rotation
+const finished=()=>started&&nextItem(answers)===null;
+
+function pill(st,tested){
+  if(st==='known')return `<span class="pill p-known">${tested?'Known':'Likely known'}</span>`;
+  if(st==='gap')return `<span class="pill p-gap">${tested?'Gap':'Likely gap'}</span>`;
+  return tested?`<span class="pill p-maybe">Uncertain</span>`:`<span class="pill p-new">Not checked</span>`;
+}
+function skillList(){
+  const {p,tested}=estimate(answers);
+  return `<ul class="skills">`+SKILLS.map(s=>`<li><span>${s.name}</span>${pill(status(p[s.id]),tested[s.id])}<span class="bar" aria-hidden="true"><i style="width:${Math.round(p[s.id]*100)}%"></i></span></li>`).join('')+`</ul>`;
+}
+
+/* ---------- Views ---------- */
+function renderCheck(){
+  const el=$('v-check');
+  if(!started){
+    el.innerHTML=`<div class="card"><h2>How this works</h2>
+      <p>This check asks up to ${P.maxItems} questions across 8 AI fluency skills. Each answer changes what you see next. A correct answer on a harder question also tells the system you probably know the skills it builds on, so those are skipped.</p>
+      <p>You finish with a personalized path. A fixed course would take <b>${SKILLS.reduce((t,s)=>t+s.min,0)+CAPSTONE.min} minutes</b>. Yours will usually be much shorter.</p>
+      <div class="row"><button class="btn" id="start">Start the check</button><span class="small muted">About 5 minutes. Nothing is saved or sent anywhere.</span></div></div>`;
+    $('start').onclick=()=>{started=true;snap();render()};return;
+  }
+  const ni=nextItem(answers);
+  if(ni===null){
+    el.innerHTML=`<div class="card"><h2>Check complete</h2><p>You answered ${answers.length} question${answers.length===1?'':'s'}. Your learning path is ready.</p>
+      <div class="row"><button class="btn" id="seepath">See my learning path</button><button class="btn alt" id="redo">Start over</button></div></div>`;
+    $('seepath').onclick=()=>setTab('path');$('redo').onclick=reset;return;
+  }
+  const it=ITEMS[ni],ord=order(ni),sk=SK[it.s];
+  const lvl=['Foundation','Applied','Advanced'][it.d-1];
+  el.innerHTML=`<div class="grid2">
+    <div class="card">
+      <div class="meta">Question ${answers.length+1} · ${sk.name} · ${lvl}</div>
+      <p class="q" id="qtext">${it.q}</p>
+      <fieldset class="opts" aria-labelledby="qtext" style="min-width:0">
+        ${ord.map((oi,k)=>`<div class="opt" data-o="${oi}"><input type="radio" name="o" id="o${k}" value="${oi}"><label for="o${k}">${it.o[oi]}</label></div>`).join('')}
+      </fieldset>
+      <div id="fb"></div>
+      <div class="row"><button class="btn" id="submit" disabled>Submit answer</button></div>
+    </div>
+    <aside class="card" aria-label="Skill estimates"><h2>Skill map</h2><p class="small muted" style="margin-top:0">Updates after each answer. Bars show estimated chance you know the skill.</p>${skillList()}</aside></div>`;
+  const sub=$('submit');
+  el.querySelectorAll('input[name=o]').forEach(r=>r.onchange=()=>{pending=+r.value;sub.disabled=false});
+  sub.onclick=()=>{
+    if(!revealed){
+      revealed=true;const ok=pending===it.a;
+      el.querySelectorAll('.opt').forEach(o=>{const v=+o.dataset.o;if(v===it.a)o.classList.add('right');else if(v===pending)o.classList.add('wrong');o.querySelector('input').disabled=true});
+      $('fb').innerHTML=`<div class="fb ${ok?'ok':'no'}" role="status"><b>${ok?'Correct.':'Not quite.'}</b> ${it.e}</div>`;
+      sub.textContent='Next question';
+    }else{
+      answers.push({item:ni,choice:pending});pending=null;revealed=false;snap();render();
+    }
+  };
+}
+function renderPath(){
+  const el=$('v-path');
+  if(!finished()){el.innerHTML=`<div class="card"><p>Finish the placement check to see your path.</p></div>`;return}
+  const r=buildPath(answers),saved=r.base-r.mine,pct=Math.round(saved/r.base*100);
+  const skipN=r.rows.filter(x=>x.kind==='skip').length;
+  el.innerHTML=`<div class="tiles">
+    <div class="tile"><span class="muted small">Your path</span><b>${r.mine} min</b></div>
+    <div class="tile"><span class="muted small">Fixed course</span><b>${r.base} min</b></div>
+    <div class="tile"><span class="muted small">Time saved</span><b>${pct}%</b></div></div>
+    <div class="card" style="margin-bottom:16px"><h2>Time compared</h2><div class="cmp">
+      <div><span>Fixed course</span><span class="t"><i style="width:100%;background:var(--muted)"></i></span><span>${r.base} min</span></div>
+      <div><span>Your path</span><span class="t"><i style="width:${Math.round(r.mine/r.base*100)}%;background:var(--accent)"></i></span><span>${r.mine} min</span></div></div>
+      <p class="small muted" style="margin:8px 0 0">${skipN} of 8 modules skipped. Estimate based on module lengths; the capstone is always included.</p></div>
+    <div class="card"><h2>Your modules, in order</h2>
+      <ol class="path">${(()=>{let n=0;return r.rows.map(x=>{
+        const lab=x.kind==='skip'?'<span class="pill p-known">Skip</span>':x.kind==='learn'?'<span class="pill p-gap">Learn</span>':'<span class="pill p-maybe">Quick review</span>';
+        const num=x.kind==='skip'?'–':(++n);
+        return `<li class="${x.kind==='skip'?'skip':''}"><span class="n">${num}</span><span><b>${x.name}</b> ${lab}</span><span class="small muted">${x.kind==='skip'?'0 min':x.min+' min'}</span><span class="why">${x.why}</span></li>`}).join('')+`<li><span class="n">${++n}</span><span><b>${CAPSTONE.name}</b> <span class="pill p-cap">Required</span></span><span class="small muted">${CAPSTONE.min} min</span><span class="why">Everyone completes this, so skipping modules never skips the applied work.</span></li>`})()}</ol>
+      <div class="row" style="margin-top:14px"><button class="btn alt" id="redo2">Retake the check</button><button class="btn alt" id="tospec">See how the personalization works</button></div></div>`;
+  $('redo2').onclick=reset;$('tospec').onclick=()=>setTab('spec');
+}
+function record(){
+  const r=answers.length?buildPath(answers):null;const {p,tested}=estimate(answers);
+  return {learner_id:'anonymous-demo',assessment:'ai-fluency-placement-v0.1',items_answered:answers.length,
+    skills:Object.fromEntries(SKILLS.map(s=>[s.id,{name:s.name,p_mastery:+p[s.id].toFixed(3),status:status(p[s.id]),evidence:tested[s.id]?'tested':(answers.length?'inferred':'none'),items_tested:tested[s.id]}])),
+    responses:answers.map(a=>({item:'I'+(a.item+1),skill:ITEMS[a.item].s,level:ITEMS[a.item].d,correct:a.choice===ITEMS[a.item].a})),
+    path:r?{minutes:r.mine,baseline_minutes:r.base,modules:r.rows.map(x=>({skill:x.id,action:x.kind,minutes:x.min}))}:null};
+}
+function renderSpec(){
+  const rec=JSON.stringify(record(),null,2);
+  $('v-spec').innerHTML=`<div class="card" style="margin-bottom:16px"><h2>What this prototype demonstrates</h2>
+    <p>A working placement engine for a non-CS AI fluency course: an assessment that adapts to each learner, a skill record an engineering team could store, and rules that turn the record into a shorter path. The page is the spec made runnable.</p></div>
+  <div class="card" style="margin-bottom:16px"><h2>Personalization rules</h2><ol class="rules">
+    <li><b>Prior.</b> Every skill starts at ${P.prior} probability of mastery.</li>
+    <li><b>Update.</b> Each answer updates that skill with Bayes' rule, using slip and guess rates that depend on item level.</li>
+    <li><b>Prerequisite inference.</b> A correct answer at the Applied or Advanced level raises each direct prerequisite toward mastered (${P.boost*100}% of the remaining distance). Inferred skills are labeled "inferred", not "tested".</li>
+    <li><b>Dependent inference.</b> A wrong answer multiplies each direct dependent skill's probability by ${P.drop}.</li>
+    <li><b>Item selection.</b> Ask about the unresolved skill with the most uncertainty, weighted by how many skills connect to it. Pick the level by current estimate: under 0.35 Foundation, under 0.65 Applied, else Advanced.</li>
+    <li><b>Resolution.</b> At ${P.known} or above a skill is known and skipped. At ${P.gap} or below it is a gap. In between after the item cap, it gets a half-length review.</li>
+    <li><b>Path.</b> Learn gaps and reviews in prerequisite order. Always include the capstone.</li></ol>
+    <div class="scroll"><table><thead><tr><th>Level</th><th>Slip rate</th><th>Guess rate</th></tr></thead><tbody>
+    <tr><td>Foundation</td><td>${P.slip[0]}</td><td>${P.guess[0]}</td></tr><tr><td>Applied</td><td>${P.slip[1]}</td><td>${P.guess[1]}</td></tr><tr><td>Advanced</td><td>${P.slip[2]}</td><td>${P.guess[2]}</td></tr></tbody></table></div></div>
+  <div class="card" style="margin-bottom:16px"><h2>Learner skill record (live)</h2>
+    <p class="small muted" style="margin-top:0">This is the record the engine builds as you answer. It is the object an engineering team would persist per learner.</p>
+    <div class="row"><button class="btn alt" id="copy">Copy JSON</button><span id="copied" class="small muted" role="status"></span></div><pre id="json">${rec.replace(/</g,'&lt;')}</pre></div>
+  <div class="card"><h2>Limits and validation plan</h2>
+    <p>The 24 items, parameters and thresholds are hand-set for this prototype. They are not calibrated against real learners, so the estimates are illustrative.</p>
+    <ol class="rules"><li><b>Calibrate.</b> Pilot with a cohort and fit item difficulty and discrimination with an item response model. Replace the hand-set slip and guess rates.</li>
+    <li><b>Test prediction.</b> Compare placement results with performance on an applied task, such as completing a real AI-assisted assignment, to check that the check predicts what it claims to.</li>
+    <li><b>Measure the path.</b> Track time to goal and completion for placed versus fixed-path learners, with a holdout group.</li>
+    <li><b>Guard skipping.</b> Spot-check skipped modules in the capstone, and audit items for bias across majors.</li></ol></div>`;
+  $('copy').onclick=async()=>{try{await navigator.clipboard.writeText(rec);$('copied').textContent='Copied.'}catch(e){$('copied').textContent='Select the text and copy it manually.'}};
+}
+
+/* ---------- Plumbing ---------- */
+function setTab(t){
+  tab=t;
+  for(const k of ['check','path','spec']){
+    $('v-'+k).classList.toggle('hide',k!==t);$('tab-'+k).setAttribute('aria-selected',k===t);
+  }
+  if(t==='path')renderPath();if(t==='spec')renderSpec();
+}
+function render(){
+  $('tab-path').disabled=!finished();
+  renderCheck();
+  if(tab==='path')renderPath();if(tab==='spec')renderSpec();
+  if(tab==='check'&&finished()){$('tab-path').disabled=false}
+}
+function reset(){answers=[];pending=null;revealed=false;started=false;snap();setTab('check');render()}
+function snap(){try{window.claude?.hot?.snapshot(()=>({answers,started}))}catch(e){}}
+['check','path','spec'].forEach(k=>$('tab-'+k).onclick=()=>{if(!$('tab-'+k).disabled)setTab(k)});
+function boot(d){if(d&&Array.isArray(d.answers)){answers=d.answers;started=!!d.started}render()}
+try{window.claude?.hot?.ready?window.claude.hot.ready(boot):boot(window.claude?.hot?.data??{})}catch(e){boot({})}
+</script>
+</body>
+</html>
